@@ -1,37 +1,31 @@
-# 現行アーキテクチャ：Google Sheets APIベースの価格分析
-
-## データフロー
+# アーキテクチャ：Google Sheets価格分析デモ
 
 ```text
-非公開Googleスプレッドシート（編集者のみが入力）
-   ├── 価格履歴 A:D
-   └── 商品マスタ A:B
-        │ API v4 values.batchGet（1回・読み取り専用）
-        ▼
-Google ADC / spreadsheets.readonly（ローカル: SAなりすまし / 本番Cloud: 付属SA）
-        ▼
-src/price_viewer/sheets.py（認証・API・値→DataFrame）
-        ▼
-src/price_viewer/validation.py（日本円、型、欠損、重複、行番号）
-        ▼
-src/price_viewer/analysis.py（前回比・期間変化率）
-        ▼
-src/price_viewer/charts.py（Plotly）
-       ├── src/price_viewer/app.py（Streamlitローカル画面・300秒キャッシュ）
-       └── scripts/analyze_sheet.py（ローカルHTML/CSV）
+非公開Googleスプレッドシート（人間の入力・閲覧専用のアプリ）
+   ├─ 日次入力 A:AP + 商品マスタ A:D（20枠・推奨、旧10枠A:Vにも対応）
+   └─ 価格履歴 A:D + 商品マスタ A:B（旧2タブ形式のみ）
+       ↓ メタデータGETで形式選択、values.batchGet 1回
+sheets.py（読み取り専用ADC・認証・API）
+       ↓
+quality.py（生値→正規化・入力検証・不正候補隔離、元セル情報）
+       ↓ ValidationResult（正常 records / issues / 候補・隔離数 / layout）
+analysis.py（観測価格、前回観測比、期間変化率）
+       ↓
+charts.py（Plotly・実際の観測点）
+   ├─ app.py（Streamlit・データ品質/商品/期間）
+   └─ scripts/analyze_sheet.py（ローカル出力・品質レポート）
 ```
 
-`src/price_viewer/demo_data.py`は同じ入力規約を使う**架空のインメモリデータ**を提供する。CI/testsはGoogleにアクセスしない。`GOOGLE_SHEET_ID` は環境変数、認証はADC（長期サービスアカウント秘密鍵JSONを使わない）。UIは現段階で`127.0.0.1`にのみバインドする。
+日次入力があれば長大な価格履歴の配列数式に依存しない。固定枠マスタのマーカーがあるのに日次入力がない場合は構造障害とする（旧2列マスタではマーカーがないため欠落を判別できない）。20枠の価格・備考を読み、観測のある登録済み商品だけを分析する。新旧入力元から同じ正規化レコードを生成する。従来のstrict検証（validation.py/旧API）を互換用・テスト用に維持。構造破損や通信障害は、正常取得の0件と区別する。
 
-## 料金とセキュリティ
+Streamlitはセッション内で同一シートIDの取得結果・取得時刻を5分保持し、最新データの再取得機能を提供する。障害時はその結果のみ「前回取得データ」と明示して表示できる。ソース変更では前回値を混用しない。永続化しない。CLIは今回の出力単位を分離し、古いファイルとの誤認を避ける。各runフォルダに共通のplotly.min.jsを1個保存し、フォルダ単位でオフライン利用できる。
 
-- 1回の分析は基本的に1回のbatchGet。HTTP 429/一時的5xxのみ2回までバックオフ。無限リトライ・自動ポーリングをしない。
-- Sheets API標準枠は追加料金なしだが、2026年後半に標準枠超過課金予定。Google Cloudの他製品費用は別。参照：`GOOGLE_SHEETS_SETUP.md`。
-- 開発中はCloud Billing未接続・料金警戒を推奨。実運用・公開Webサービス化の前に認証、クォータ、課金上限を再審査。
-- 公開リポジトリには価格の実データ・Google秘密鍵・シートIDを残さない。過去のGit履歴にあったExcelは単にファイル削除しただけでは消えない。
+## セキュリティ・料金
 
-## 次段階で検討
+- APIアクセスはメタデータ1 GET + バッチ1 GET。HTTP 429/一時的5xxのみ各リクエスト最大2回再試行。無限リトライ、常時自動ポーリング、書き込みなし。
+- キーレスADC / spreadsheets.readonly（認証はADR0005）。シートID・秘密鍵・実データをGitやCIへ送らない。デモ、単体テスト、UIテストはすべて架空データ。
+- Streamlitはローカル（127.0.0.1）で管理。公開デプロイ、課金、権限変更は別承認。Sheets API標準枠・料金は [GOOGLE_SHEETS_SETUP.md](GOOGLE_SHEETS_SETUP.md) 参照。
 
-店舗、価格種別、型番、出典、過去履歴、為替などを追加して複数業者の同日観測を行う。追加時はデータ契約・テスト・API範囲・入力量を別PRでレビュー。将来の中国景気推定モデルは独立した分析モジュールとして構築する。
+## 今後の設計
 
-認証方式の選択、増員時の権限剥奪、本番環境/WIFは[KEYLESS_AUTH.md](KEYLESS_AUTH.md)を参照。
+今回のデモは、単品・同じ条件の価格推移を誤誘導なく確認するための土台。次は取得元、商品規格、価格種別（参考/成約）、状態、通貨、観測時刻、条件を明示した正規化観測テーブルへ拡張する。共通基準日がある商品の指数比較、観測カバレッジ、店舗・商品間比較を検証し、その後に景気指標との比較や時系列のバックテストを独立した分析モジュールとして設計。欠測の無断補間、少数の観測点から景気の因果・先行性を断言する機能は実装しない。

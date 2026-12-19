@@ -96,7 +96,7 @@ uv run --locked streamlit run src/price_viewer/app.py
 現在のSheets APIコードはADC採用のため、**ローカルなりすまし→将来の実行環境アタッチ/WIF**でアプリ側の認証インターフェースを変更せず移行できます。ただしデプロイやIAM構成・課金は別途人間の承認が必要です。
 
 ## 料金と公式資料
-- Sheets APIは標準利用に追加料金なし。ただし2026年後半に**標準クォータ超過分の課金が導入予定**。利用規模・Google Cloud全体の料金は導入前に再確認。
+- Sheets APIは標準利用に追加料金なし。標準枠・料金変更の最新予定は [GOOGLE_SHEETS_SETUP.md](GOOGLE_SHEETS_SETUP.md) を参照。利用規模・Google Cloud全体の料金は導入前に再確認。
 - IAM Service Account Credentials APIなど、認証のために有効化するAPIやGoogle Cloudの他サービスも、**無料を無条件で保証しない**。予算アラート/利用量を確認し、課金の有効化は承認後。
 - [Google公式：ローカルサービスアカウントのなりすまし](https://cloud.google.com/docs/authentication/use-service-account-impersonation)
 - [Google公式：サービスアカウント鍵の回避](https://cloud.google.com/iam/docs/best-practices-for-managing-service-account-keys)

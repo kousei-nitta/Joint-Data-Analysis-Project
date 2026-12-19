@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+from html import escape
+
 import pandas as pd
 import plotly.graph_objects as go
+
+
+def format_price_jpy(value: float) -> str:
+    """Display a yen amount without silently rounding fractional prices to integers."""
+    formatted = format(Decimal(str(value)), ",f")
+    if "." in formatted:
+        formatted = formatted.rstrip("0").rstrip(".")
+    return f"¥{formatted}"
 
 
 def price_line_chart(frame: pd.DataFrame, title: str) -> go.Figure:
@@ -17,15 +28,16 @@ def price_line_chart(frame: pd.DataFrame, title: str) -> go.Figure:
             x=ordered["date"],
             y=ordered["price_jpy"],
             mode="lines+markers",
-            name="買取価格（円）",
-            hovertemplate="%{x|%Y-%m-%d}<br>¥%{y:,.0f}<extra></extra>",
+            name="観測価格（円）",
+            text=[format_price_jpy(price) for price in ordered["price_jpy"]],
+            hovertemplate="%{x|%Y-%m-%d}<br>%{text}<extra></extra>",
         )
     )
     fig.update_layout(
-        title=title,
+        title=escape(title),
         xaxis_title="確認日",
         yaxis_title="価格（日本円）",
-        yaxis_tickformat=",.0f",
+        yaxis_tickformat=",.2~f",
         hovermode="x unified",
     )
     return fig

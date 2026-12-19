@@ -40,3 +40,15 @@ def test_period_filter_and_single_observation():
     summary = summarize_prices(one)
     assert summary is not None and summary.change_pct is None
     assert summarize_prices(filter_prices(data, "not-here")) is None
+
+
+def test_change_percent_avoids_overflow_and_marks_unrepresentable_ratios():
+    data = make_demo_records()
+    frame = filter_prices(data, "001").iloc[:2].copy()
+    frame["price_jpy"] = [5e307, 1e308]
+    assert summarize_prices(frame).change_pct == pytest.approx(100.0)
+    assert with_price_changes(frame)["change_pct"].tolist()[1] == pytest.approx(100.0)
+
+    frame["price_jpy"] = [1e-300, 1e300]
+    assert summarize_prices(frame).change_pct is None
+    assert pd.isna(with_price_changes(frame)["change_pct"].iloc[1])

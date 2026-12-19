@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from math import isfinite
 
 import pandas as pd
 
@@ -41,7 +42,9 @@ def with_price_changes(frame: pd.DataFrame) -> pd.DataFrame:
     result = frame.sort_values(["product_id", "date"]).copy()
     result["previous_price_jpy"] = result.groupby("product_id")["price_jpy"].shift()
     result["change_jpy"] = result["price_jpy"] - result["previous_price_jpy"]
-    result["change_pct"] = 100 * result["change_jpy"] / result["previous_price_jpy"]
+    ratio = (result["change_jpy"] / result["previous_price_jpy"]) * 100
+    # Dividing first avoids intermediate overflow for otherwise finite ratios.
+    result["change_pct"] = ratio.where(ratio.map(isfinite))
     return result.reset_index(drop=True)
 
 
@@ -50,12 +53,14 @@ def summarize_prices(frame: pd.DataFrame) -> PriceSummary | None:
         return None
     ordered = frame.sort_values("date")
     first, last = ordered.iloc[0], ordered.iloc[-1]
-    if first["product_id"] != last["product_id"]:
+    if ordered["product_id"].nunique() != 1:
         raise ValueError("1商品ずつ集計してください")
     count = len(ordered)
     first_price, last_price = float(first["price_jpy"]), float(last["price_jpy"])
     change = last_price - first_price if count > 1 else None
-    ratio = 100 * change / first_price if change is not None and first_price > 0 else None
+    ratio = (change / first_price) * 100 if change is not None and first_price > 0 else None
+    if ratio is not None and not isfinite(ratio):
+        ratio = None
     return PriceSummary(
         product_id=str(first["product_id"]),
         product_name=str(first["product_name"]),
