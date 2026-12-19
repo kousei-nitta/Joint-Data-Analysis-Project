@@ -191,3 +191,184 @@ def test_authorized_session_uses_readonly_scope_with_keyless_credentials(monkeyp
 
     assert _authorized_session() == "authenticated fake session"
     assert captured == {"scopes": [READ_ONLY_SCOPE], "credential": credentials}
+
+
+def sheet_metadata(*titles, columns=22):
+    return {
+        "sheets": [
+            {"properties": {"title": title, "gridProperties": {"columnCount": columns}}}
+            for title in titles
+        ]
+    }
+
+
+def daily_payload():
+    headers = ["商品ID（固定）", "P001", "P002"] + [""] * 8
+    headers += ["P001", "P002"] + [""] * 8 + ["自動判定"]
+    names = ["確認日", "架空商品A", "架空商品B"] + ["未割当"] * 8
+    names += ["備考｜架空商品A", "備考｜架空商品B"] + ["備考・未割当"] * 8
+    names += ["入力チェック"]
+    return payload(
+        history=[headers, names, ["2026-01-01", 100, "不正"]],
+        products=[["商品ID", "商品名"], ["P001", "架空商品A"], ["P002", "架空商品B"]],
+    )
+
+
+def test_result_loader_prefers_daily_source_to_derived_history():
+    from price_viewer.sheets import load_price_sheet_result
+
+    client = FakeSession(
+        [
+            Response(200, sheet_metadata("価格履歴", "商品マスタ", "日次入力")),
+            Response(200, daily_payload()),
+        ]
+    )
+    result = load_price_sheet_result(ID, session=client)
+    assert result.layout == "daily"
+    assert result.records["price_jpy"].tolist() == [100]
+    assert result.candidate_count == 2
+    assert result.quarantined_count == 1
+    assert len(client.calls) == 2
+    assert client.calls[0][1] == [
+        ("fields", "sheets(properties(title,gridProperties(columnCount)))")
+    ]
+    assert [v for k, v in client.calls[1][1] if k == "ranges"] == [
+        "'日次入力'!A:V",
+        "'商品マスタ'!A:D",
+    ]
+
+
+def test_result_loader_accepts_legacy_two_tabs():
+    from price_viewer.sheets import load_price_sheet_result
+
+    client = FakeSession(
+        [Response(200, sheet_metadata("価格履歴", "商品マスタ")), Response(200, payload())]
+    )
+    result = load_price_sheet_result(ID, session=client)
+    assert result.layout == "legacy"
+    assert result.records["price_jpy"].tolist() == [100000, 90000]
+    assert result.quarantined_count == 0
+
+
+def test_broken_daily_layout_is_not_silently_replaced_by_old_history():
+    from price_viewer.sheets import load_price_sheet_result
+
+    client = FakeSession(
+        [
+            Response(200, sheet_metadata("価格履歴", "商品マスタ", "日次入力")),
+            Response(200, payload()),
+        ]
+    )
+    with pytest.raises(WorkbookValidationError):
+        load_price_sheet_result(ID, session=client)
+    assert len(client.calls) == 2
+
+
+def test_metadata_failure_is_not_an_empty_dataset():
+    from price_viewer.sheets import load_price_sheet_result
+
+    with pytest.raises(SheetAccessError, match="閲覧権限"):
+        load_price_sheet_result(ID, session=FakeSession([Response(403)]))
+    with pytest.raises(SheetAccessError, match="シート構成"):
+        load_price_sheet_result(ID, session=FakeSession([Response(200, {})]))
+    with pytest.raises(WorkbookValidationError, match="商品マスタ"):
+        load_price_sheet_result(
+            ID, session=FakeSession([Response(200, sheet_metadata("日次入力"))])
+        )
+
+
+def test_missing_daily_tab_with_v2_master_is_structural_not_legacy():
+    from price_viewer.sheets import load_price_sheet_result
+
+    missing_daily = payload(
+        products=[
+            ["商品ID", "商品名", "使用停止", "登録状態"],
+            ["P001", "架空商品", False, "使用中"],
+        ]
+    )
+    client = FakeSession(
+        [
+            Response(200, sheet_metadata("価格履歴", "商品マスタ")),
+            Response(200, missing_daily),
+        ]
+    )
+    with pytest.raises(WorkbookValidationError, match="日次入力"):
+        load_price_sheet_result(ID, session=client)
+    assert ("ranges", "'商品マスタ'!A:D") in client.calls[1][1]
+
+
+@pytest.mark.parametrize("columns, expected", [(22, "V"), (26, "Z"), (42, "AP"), (60, "AP")])
+def test_result_loader_requests_only_existing_columns(columns, expected):
+    from price_viewer.sheets import load_price_sheet_result
+
+    client = FakeSession(
+        [
+            Response(200, sheet_metadata("日次入力", "商品マスタ", columns=columns)),
+            Response(200, daily_payload()),
+        ]
+    )
+    result = load_price_sheet_result(ID, session=client)
+    assert result.records["price_jpy"].tolist() == [100]
+    assert ("ranges", f"'日次入力'!A:{expected}") in client.calls[1][1]
+
+
+def test_result_loader_accepts_twentieth_product():
+    from price_viewer.quality import MASTER_V3_COLUMNS, SLOT_IDS
+    from price_viewer.sheets import load_price_sheet_result
+
+    master = [list(MASTER_V3_COLUMNS)] + [
+        [identifier, "架空20" if identifier == "P020" else "", False, ""] for identifier in SLOT_IDS
+    ]
+    headers = ["商品ID（固定）", *SLOT_IDS, *SLOT_IDS, "自動判定"]
+    names = ["確認日"] + [""] * 40 + ["入力チェック"]
+    row = ["2026-01-01"] + [""] * 19 + [500] + [""] * 19 + ["架空備考"]
+    client = FakeSession(
+        [
+            Response(200, sheet_metadata("日次入力", "商品マスタ", columns=42)),
+            Response(200, payload(history=[headers, names, row], products=master)),
+        ]
+    )
+    result = load_price_sheet_result(ID, session=client)
+    assert result.records.product_id.tolist() == ["P020"]
+    assert result.records.note.tolist() == ["架空備考"]
+    assert result.candidate_count == 1 and not result.issues
+
+
+def test_missing_daily_tab_with_twenty_slot_marker():
+    from price_viewer.quality import MASTER_V3_COLUMNS
+    from price_viewer.sheets import load_price_sheet_result
+
+    client = FakeSession(
+        [
+            Response(200, sheet_metadata("価格履歴", "商品マスタ")),
+            Response(200, payload(products=[list(MASTER_V3_COLUMNS)])),
+        ]
+    )
+    with pytest.raises(WorkbookValidationError, match="日次入力"):
+        load_price_sheet_result(ID, session=client)
+
+
+def test_legacy_read_with_only_two_master_and_three_history_columns():
+    from price_viewer.sheets import load_price_sheet_result
+
+    metadata = sheet_metadata("価格履歴", "商品マスタ")
+    metadata["sheets"][0]["properties"]["gridProperties"]["columnCount"] = 3
+    metadata["sheets"][1]["properties"]["gridProperties"]["columnCount"] = 2
+    client = FakeSession(
+        [
+            Response(200, metadata),
+            Response(
+                200,
+                payload(
+                    history=[["確認日", "商品ID", "価格"], ["2026-01-01", "001", 100]],
+                    products=[["商品ID", "商品名"], ["001", "架空商品"]],
+                ),
+            ),
+        ]
+    )
+    result = load_price_sheet_result(ID, session=client)
+    assert result.records.price_jpy.tolist() == [100]
+    assert [v for k, v in client.calls[1][1] if k == "ranges"] == [
+        "'価格履歴'!A:C",
+        "'商品マスタ'!A:B",
+    ]

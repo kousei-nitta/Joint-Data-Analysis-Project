@@ -61,8 +61,8 @@ VS Codeインタープリター：`.venv/bin/python`（Cmd+Shift+P → Python: S
 ## 共通の操作とトラブル
 
 - `uv run --locked python scripts/run_demo.py` は**Googleへのアクセスなし**に架空データのHTML/CSVを作成します。
-- `uv run --locked python scripts/analyze_sheet.py` は非公開シートを読み取り、`outputs/analysis/` に商品別HTML/CSVを保存します。
-- Streamlitはデフォルトで架空デモ。実データを見たいときだけ入力元を切替。シートの変更から画面への反映は最大5分程度（「最新のデータを再取得」で即時更新）。
+- `uv run --locked python scripts/analyze_sheet.py` は非公開シートを読み取り、`outputs/analysis/` の実行ごとのディレクトリに品質レポートと、正常な商品別HTML/CSVを保存します。
+- Streamlitはデフォルトで架空デモ。実データを見たいときだけ入力元を切替。取得結果は各セッションで5分保持（「最新のデータを再取得」で即時更新）。更新障害時は前回取得日時・警告を確認し、正常データがない場合と区別します。
 - 商品IDはSheetsの列を「書式なしテキスト」にして入力し、`001`を保持。価格は数値、日本円で記録。確認日は有効な日付。
 - 長期鍵JSONは作成せず、ローカルADCファイルやトークンを他人に送らず、GitHub・PR・Issueに添付しない。サービスアカウントには**閲覧者**権限のみ与えます。
 - 403は権限、404はID/共有状態、400はタブ名、入力エラーは指定した行/列を確認。Pythonやuvが認識されない場合は個別インストールを確認。

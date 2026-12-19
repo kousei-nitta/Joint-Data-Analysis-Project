@@ -1,21 +1,18 @@
-# 現在地：Google Sheetsのキーレス認証方針（PRレビュー前）
+# 現在地：手動入力と価格分析デモの改善
 
-更新日：2026-11-14／ブランチ `chore/keyless-google-auth`
+更新日：2026-12-19（本PRはレビュー段階）
 
-## 現状
-- Google Sheets API移行PR #5はmainへマージ済み。Excelではなく非公開Googleシートを正本にする。
-- 旧認証手順ではサービスアカウント秘密鍵JSONを推奨していたが、増員・将来の本番運用を考慮し**キーレスADC**に変更する。
-- 人間の各PCではGoogle Cloud CLI + 個人アカウントによるSAなりすまし（短期トークン）。管理者はSheets APIとIAM Service Account Credentials APIを有効化し、SA単位でToken Creatorを付与。シート側はSAを閲覧者とする。
-- コードは長期JSON秘密鍵によるADCを拒否し、トークン更新失敗時に原因を案内する。スコープは引き続き`spreadsheets.readonly`。
-- Windows/macOS別の手順と将来のCloud実行SA / WIF方針は`docs/context/KEYLESS_AUTH.md`、`OS_SETUP.md`。
+- mainは非公開Google Sheets・キーレスADCの読み取り専用方式。共同開発者が実シートを入力する。実測データをリポジトリへ出さない。
+- 日次入力形式（固定商品枠）と旧2タブ形式の双方を読み取る品質検証、Streamlit/CLIの障害耐性を本PRで追加。入力データの実シート変更はこのPRに含まれない。
+- [ADR0006](../adr/0006-resilient-daily-input.md) と [DATA_CONTRACT](DATA_CONTRACT.md) に新旧契約・運用方針を記載。
 
-## 人間が確認・承認すること
-1. 対象PRの変更・自動テスト・ドキュメントをレビューし、問題なければmainへマージ。
-2. Google CloudのIAM Credentials APIを有効化、開発者ごとに特定SAのToken Creatorを付与。鍵JSONは発行しない。
-3. 開発者本人のPCで`gcloud auth application-default login --impersonate-service-account=...`後、非公開シートの実データ取得を確認する（実データはPRに掲載しない）。
+## 承認後のシート変更ゲート
+
+1. 人間がPR・テストを確認してマージ。各自のPCで更新後アプリを実行し、既存データが表示されることを確認。
+2. 明示承認の下で実シートをバックアップし、20枠の固定ID・商品名による自動反映・使用停止・入力規則・入力エラー閲覧を設定。既存ID・価格・備考・日付を照合し、共有設定は維持。
+3. 新商品登録・空欄・不正値の隔離・画面とCLIをテスト用データで確認する。実測値はテストに混ぜない。
+4. データ取得条件・取得元を整備し、共通基準日の指数比較や補助的観測指標の研究へ進む。
 
 ## 未実施
-- Google CloudのIAM設定・Cloud Billing操作・実シートの認証付き疎通テスト。
-- 自動公開・課金設定・LLMによる経済予測。
 
-詳細はADR0005、`AGENTS.md`、`docs/context/KEYLESS_AUTH.md`。
+新レイアウトへの実シート切り替え、改修版の実機ADC疎通、予測モデル、外部公開、課金有効化。
