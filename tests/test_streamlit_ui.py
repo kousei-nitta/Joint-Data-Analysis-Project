@@ -238,3 +238,22 @@ def test_twenty_products_select_last_and_only_observed_products(monkeypatch):
     assert len(app.selectbox[0].options) == 1
     assert "P020" in app.selectbox[0].options[0]
     assert calls == [SHEET_A, SHEET_A]
+
+
+def test_launcher_defaults_to_real_only_with_configured_sheet(monkeypatch):
+    calls = _mock_loader(monkeypatch, _result([("2026-01-01", "P001", 100)]))
+    monkeypatch.setenv("PRICE_VIEWER_DEFAULT_SOURCE", "sheet")
+    app = _new_app()
+    assert not app.exception
+    assert app.radio[0].value == "非公開Googleスプレッドシート"
+    assert _metrics(app)["分析可能な観測"] == "1件"
+    assert calls == [SHEET_A]
+
+
+def test_launcher_demo_does_not_connect_even_with_sheet_id(monkeypatch):
+    calls = _mock_loader(monkeypatch)
+    monkeypatch.setenv("PRICE_VIEWER_DEFAULT_SOURCE", "demo")
+    app = _new_app()
+    assert not app.exception
+    assert app.radio[0].value == "架空デモデータ"
+    assert calls == []

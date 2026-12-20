@@ -12,7 +12,28 @@
 - **長期サービスアカウント鍵JSONを作成・配布せず**、ローカルではGoogle Cloud CLIでキーレスADC（サービスアカウントのなりすまし）を設定します。シートID、ADCファイル、実測データをGitHubへコミットしません。出力は`outputs/`に保存され、Git管理対象外です。
 - **これまで追跡していた `product_prices.xlsx` は今回の移行PRで追跡対象から削除**しています。過去のGitコミット履歴からは消えない点に注意してください。
 
-## すぐに試す（Google認証・インターネット不要）
+## アプリを起動（普段の利用）
+
+最初の環境・認証設定が済んだ後は、リポジトリのフォルダを開き、次のファイルをダブルクリックします。
+
+| OS | 起動ファイル |
+|---|---|
+| macOS | `Start_App.command` |
+| Windows | `Start_App.cmd` |
+
+初回のみGoogleスプレッドシートの共有URL（またはID）を入力すると、Git管理外の `data/local/sheet_id.txt` にIDだけを保存します。次回は設定済みの実データモードで起動します。Enterのみで架空デモを起動できます。既存環境変数 `GOOGLE_SHEET_ID` が設定済みならそちらを優先します。
+
+ブラウザの `http://127.0.0.1:8501` を使用します。起動中はターミナルを閉じず、終了は Ctrl+C。Google認証に失敗した場合は [OS別手順](docs/context/OS_SETUP.md) を参照。ランチャーは認証の変更、Gitの自動更新、公開や課金を行いません。
+
+コマンドによる起動・再設定も可能：
+
+```bash
+uv run --locked python scripts/launch_app.py
+uv run --locked python scripts/launch_app.py --configure
+uv run --locked python scripts/launch_app.py --demo
+```
+
+## 環境の初回設定・架空デモの確認
 
 Python `3.12.11` と uv `0.13.5` を使用。詳細は[Windows/macOS別の操作手順](docs/context/OS_SETUP.md)。
 
@@ -23,7 +44,7 @@ uv run --locked python scripts/run_demo.py
 uv run --locked streamlit run src/price_viewer/app.py
 ```
 
-画面 `http://127.0.0.1:8501` の初期選択は「架空デモデータ」です。3商品×5回の**架空価格**を分析でき、実在の取引情報は含みません。
+直接Streamlitを起動した場合の画面 `http://127.0.0.1:8501` の初期選択は「架空デモデータ」です。3商品×5回の**架空価格**を分析でき、実在の取引情報は含みません。
 
 ## 非公開Googleスプレッドシートとの接続
 
@@ -36,7 +57,7 @@ uv run --locked streamlit run src/price_viewer/app.py
 uv run --locked python scripts/analyze_sheet.py
 ```
 
-`GOOGLE_SHEET_ID` は共有シートのURL `https://docs.google.com/spreadsheets/d/<ここがID>/edit` のID部分です。**環境変数のみで管理**し、GitHubには書かないでください。
+`GOOGLE_SHEET_ID` は共有シートのURL `https://docs.google.com/spreadsheets/d/<ここがID>/edit` のID部分です。ランチャーのGit管理外のローカル設定または環境変数で管理し、GitHubには書かないでください。
 
 APIはシート構成の確認後、該当する2タブを `values.batchGet` で取得します。Streamlitは同一セッションの同一シートの取得結果を5分保持し、手動で更新できます。更新に失敗した場合は前回取得時刻を明示します。正常な観測だけを分析し、不正候補の修正箇所を表示します。シートへの書き込みはありません。
 

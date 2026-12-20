@@ -209,7 +209,17 @@ def main() -> None:
     st.title("商品価格の推移分析")
     st.caption("価格は日本円。中国景気との因果性・先行性は未検証です。")
 
-    source = st.radio("入力元", ["架空デモデータ", "非公開Googleスプレッドシート"], horizontal=True)
+    # Only the explicit local launcher opts into the real data source by default.
+    # A direct Streamlit invocation still starts in the offline demo.
+    default_sheet = os.getenv("PRICE_VIEWER_DEFAULT_SOURCE") == "sheet" and bool(
+        os.getenv("GOOGLE_SHEET_ID", "").strip()
+    )
+    source = st.radio(
+        "入力元",
+        ["架空デモデータ", "非公開Googleスプレッドシート"],
+        index=int(default_sheet),
+        horizontal=True,
+    )
     if source == "架空デモデータ":
         st.warning("ここに表示する商品・価格はすべて架空です。実際の買取相場ではありません。")
         records = make_demo_records()
